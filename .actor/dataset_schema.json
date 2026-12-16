@@ -1,0 +1,28 @@
+{
+  "actorSpecification": 1,
+  "views": {
+    "pages": {
+      "title": "PDF pages",
+      "transformation": {
+        "fields": [
+          "documentId", "pageNumber", "changeType", "characterCount", "text",
+          "priorTextSha256", "textSha256", "fileSha256", "normalizationVersion"
+        ]
+      },
+      "display": {
+        "component": "table",
+        "properties": {
+          "documentId": { "label": "Document", "format": "text" },
+          "pageNumber": { "label": "Page", "format": "number" },
+          "changeType": { "label": "Status", "format": "text" },
+          "characterCount": { "label": "Characters", "format": "number" },
+          "text": { "label": "Page text", "format": "text" },
+          "priorTextSha256": { "label": "Prior text SHA-256", "format": "text" },
+          "textSha256": { "label": "Text SHA-256", "format": "text" },
+          "fileSha256": { "label": "PDF SHA-256", "format": "text" },
+          "normalizationVersion": { "label": "Normalization", "format": "text" }
+        }
+      }
+    }
+  }
+}

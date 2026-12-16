@@ -1,0 +1,17 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "PDF page results",
+  "type": "object",
+  "properties": {
+    "pages": {
+      "type": "string",
+      "title": "Delivered pages",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "receipt": {
+      "type": "string",
+      "title": "Summary and next baseline",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/OUTPUT"
+    }
+  }
+}

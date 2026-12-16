@@ -1,0 +1,56 @@
+{
+  "title": "Extract PDF text or compare page hashes",
+  "description": "Run the sample for free, or preview your own approved PDFs before delivery.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "runMode": {
+      "title": "Run mode",
+      "description": "The sample ignores the other fields and shows one revision on page 2.",
+      "type": "string",
+      "enum": ["synthetic_demo", "extract"],
+      "enumTitles": ["Try the two-page demo ($0)", "Use my PDFs"],
+      "default": "synthetic_demo",
+      "prefill": "synthetic_demo"
+    },
+    "rightsConfirmed": {
+      "title": "I have permission to process these PDFs",
+      "description": "Required for your files, including previews. I own or license these documents, have approval to process them and confirm they contain no personal or confidential data.",
+      "type": "boolean",
+      "default": false
+    },
+    "documents": {
+      "title": "PDF documents",
+      "description": "In extract mode supply 1–10 objects with a unique documentId (1–64 ASCII letters, digits, _ or -) and pdfBase64 (plain base64). Maximum 4 MiB decoded total, 100 pages per file and 250 pages per batch.",
+      "type": "array",
+      "editor": "json"
+    },
+    "mode": {
+      "title": "Pages to deliver",
+      "description": "Choose all for the first run. For later runs choose changes and supply the previous complete manifest.",
+      "type": "string",
+      "enum": ["all", "changes"],
+      "enumTitles": ["All pages", "Only added, changed or removed pages"],
+      "default": "all"
+    },
+    "baseline": {
+      "title": "Previous page manifest",
+      "description": "Changes only. Paste OUTPUT.nextBaseline for these documents. Each entry has documentId, pageNumber, textSha256 and normalizationVersion (nfc-lf-v1).",
+      "type": "array",
+      "editor": "json"
+    },
+    "includeText": {
+      "title": "Include page text",
+      "description": "Turn off to return page metadata and hashes without the text.",
+      "type": "boolean",
+      "default": true
+    },
+    "previewOnly": {
+      "title": "Preview only ($0)",
+      "description": "Validate your batch and show page counts and the maximum event cost. Turn off to deliver the results at $0.003 per PDF with output.",
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "required": ["runMode"]
+}

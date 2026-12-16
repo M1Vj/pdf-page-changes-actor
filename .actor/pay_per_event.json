@@ -1,0 +1,7 @@
+{
+  "pdf-delta-delivered": {
+    "eventTitle": "PDF delivered",
+    "eventDescription": "One distinct PDF with initial pages or at least one added, changed or removed page in a verified batch delivery.",
+    "eventPriceUsd": 0.003
+  }
+}

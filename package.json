@@ -1,0 +1,19 @@
+{
+  "name": "pdf-page-changes-actor",
+  "version": "1.0.0",
+  "description": "Extract embedded PDF text and compare page hashes by position.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.15.0" },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test",
+    "test:integration": "node --test integration/pdfjs.mjs",
+    "check": "node --check src/main.mjs && node --check src/pdfjs.mjs && node --check scripts/deploy.mjs"
+  },
+  "dependencies": {
+    "apify": "4.0.0",
+    "pdfjs-dist": "5.4.296"
+  }
+}
