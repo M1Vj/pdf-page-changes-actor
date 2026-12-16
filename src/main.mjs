@@ -10,7 +10,7 @@ await Actor.main(async () => {
   Actor.on('migrating', stop);
   process.once('SIGTERM', stop);
   try {
-    const input = await Actor.getInput();
+    const input = await Actor.getValue(process.env.ACTOR_INPUT_KEY || 'INPUT');
     const result = await runBatch(input ?? {}, parsePdf, {
       runId: Actor.configuration.actorRunId,
       aborted: () => stopped,
