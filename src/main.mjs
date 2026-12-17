@@ -1,6 +1,6 @@
 import { Actor } from 'apify';
 import { InputError } from './core.mjs';
-import { budgetAllows, EVENT, runBatch } from './billing.mjs';
+import { budgetAllows, EVENT, hasRowFee, runBatch } from './billing.mjs';
 import { parsePdf } from './pdfjs.mjs';
 
 await Actor.main(async () => {
@@ -17,16 +17,17 @@ await Actor.main(async () => {
       read: key => Actor.getValue(key),
       write: (key, value) => Actor.setValue(key, value),
       push: rows => Actor.pushData(rows),
-      readRows: (offset, limit) => Actor.apifyClient.dataset(process.env.APIFY_DEFAULT_DATASET_ID)
+      readRows: (offset, limit) => Actor.apifyClient.dataset(Actor.configuration.defaultDatasetId)
         .listItems({ offset, limit }),
       claim: async key => {
         // Already handled, no consumer. This is an atomic storage marker only.
-        const queue = Actor.apifyClient.requestQueue(process.env.APIFY_DEFAULT_REQUEST_QUEUE_ID);
+        const queue = Actor.apifyClient.requestQueue(Actor.configuration.defaultRequestQueueId);
         const marker = await queue.addRequest({
           uniqueKey: key, url: 'https://delivery.invalid/' + key, handledAt: new Date(),
         });
         return marker.wasAlreadyPresent === false;
       },
+      hasRowFee: () => Actor.isAtHome() && hasRowFee(Actor.getChargingManager().getPricingInfo().perEventPrices),
       canCharge: count => {
         if (!Actor.isAtHome()) return false;
         const manager = Actor.getChargingManager();

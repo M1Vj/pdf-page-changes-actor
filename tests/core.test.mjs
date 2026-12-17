@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { MAX_BYTES, VERSION, InputError, POSITION_NOTE, prepareBatch } from '../src/core.mjs';
+import { MAX_BYTES, PRICE, VERSION, InputError, POSITION_NOTE, prepareBatch } from '../src/core.mjs';
 import { EVENT, budgetAllows, deliveryKey, runBatch } from '../src/billing.mjs';
 import { makePdf } from '../src/demo.mjs';
+import { parsePdf, readPdf } from '../src/pdfjs.mjs';
 import { parseFixture } from './minimal-parser.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -28,7 +30,7 @@ function mock() {
   const charges = [];
   const claims = new Set();
   return {
-    runId: 'test-run', values, rows, charges, claims,
+    runId: 'test-run', values, rows, charges, claims, verifyRetryDelayMs: 0,
     aborted: () => false,
     read: async key => structuredClone(values.get(key) ?? null),
     write: async (key, value) => { values.set(key, structuredClone(value)); },
@@ -172,6 +174,42 @@ test('The rights gate, strict form fields, escaped encryption names and parser f
     error => error instanceof InputError && !error.message.includes('private details'));
 });
 
+test('a per-file deadline on the second PDF fails the batch before any write, claim or charge', async () => {
+  let parsed = 0;
+  let timeout;
+  const parser = async (bytes, limit, remaining) => {
+    if (++parsed === 1) return parseFixture(bytes, limit, remaining);
+    try {
+      return await parsePdf(bytes, limit, remaining, 1);
+    } catch (error) {
+      timeout = error.message;
+      throw error;
+    }
+  };
+  await rejectBatch(input(initial, { documents: [doc('a', initial), doc('b', revised)] }), parser);
+  assert.equal(parsed, 2);
+  assert.equal(timeout, 'PDF parse timeout');
+});
+
+test('an abort during a stalled page read destroys the loading task exactly once', async () => {
+  const port = new EventEmitter();
+  const started = Promise.withResolvers();
+  const stalled = Promise.withResolvers();
+  let destroyed = 0;
+  let cleaned = 0;
+  const reader = { read() { started.resolve(); return stalled.promise; } };
+  const page = { streamTextContent: () => ({ getReader: () => reader }), cleanup() { cleaned++; } };
+  const task = {
+    promise: Promise.resolve({ numPages: 1, getPermissions: async () => null, getPage: async () => page }),
+    async destroy() { destroyed++; stalled.reject(new Error('aborted')); },
+  };
+  const result = readPdf(task, 1, 100, port);
+  await started.promise;
+  port.emit('message', 'abort');
+  await assert.rejects(result, /aborted/);
+  assert.deepEqual([destroyed, cleaned, port.listenerCount('message')], [1, 1, 0]);
+});
+
 test('Incomplete or invalid baselines never write or charge. Input order is irrelevant', async () => {
   for (const baseline of [
     [], [prior[1]], [prior[0], prior[0]], [prior[0], { ...prior[1], pageNumber: 3 }],
@@ -214,14 +252,56 @@ test('Only distinct documents with rows are billed, in one batch after durable r
   assert.equal(io.values.get('OUTPUT').summary.maximumEventCostUsd, 0.006);
 });
 
-test('Wrong price, extra fees, missing or exhausted budget and aborts fail closed', async () => {
+for (const [name, perEventPrices, allowed] of [
+  ['default start fee', { [EVENT]: 0.003, 'apify-actor-start': 0.00005 }, true],
+  ['tiered event', { [EVENT]: 0 }, true],
+  ['automatic row fee', { [EVENT]: 0.003, 'apify-default-dataset-item': 0.0005 }, false],
+]) {
+  test(name + ' respects the paid delivery gate', async () => {
+    const io = mock();
+    io.canCharge = count => budgetAllows({ isPayPerEvent: true, perEventPrices }, 1, count);
+    const batch = runBatch(input(), parseFixture, io);
+    if (allowed) {
+      assert.equal((await batch).state, 'charged');
+      assert.deepEqual(io.charges.map(c => [c.eventName, c.count]), [[EVENT, 1]]);
+    } else {
+      await assert.rejects(batch, InputError);
+      assert.deepEqual([io.rows.length, io.values.size, io.claims.size, io.charges.length], [0, 0, 0, 0]);
+    }
+  });
+}
+
+test('an automatic row fee blocks demo delivery', async () => {
+  const io = mock();
+  io.hasRowFee = () => true;
+  await assert.rejects(runBatch({}, parseFixture, io), InputError);
+  assert.equal(io.rows.length + io.charges.length, 0);
+});
+
+for (const lag of [1, 3]) {
+  test('dataset lag for ' + lag + ' reads retries only verification, at most three times', async () => {
+    const io = mock();
+    const read = io.readRows;
+    let attempts = 0;
+    io.readRows = async (...args) => ++attempts <= lag ? { total: 0, items: [] } : read(...args);
+    const batch = runBatch(input(), parseFixture, io);
+    if (lag === 1) assert.equal((await batch).chargedCount, 1);
+    else await assert.rejects(batch, /Dataset mismatch/);
+    assert.equal(attempts, lag === 1 ? 2 : 3);
+    assert.equal(io.charges.length, lag === 1 ? 1 : 0);
+    assert.equal(io.rows.length, 2);
+    assert.equal(io.claims.size, 1);
+  });
+}
+
+test('Missing events, exhausted budget and aborts fail closed', async () => {
   const pricing = { isPayPerEvent: true, perEventPrices: { [EVENT]: 0.003 } };
   assert.equal(budgetAllows(pricing, 2, 2), true);
   assert.equal(budgetAllows(pricing, 1, 2), false);
   assert.equal(budgetAllows(pricing, undefined, 1), false);
   assert.equal(budgetAllows({ ...pricing, isPayPerEvent: false }, 1, 1), false);
-  assert.equal(budgetAllows({ ...pricing, perEventPrices: { [EVENT]: 0.004 } }, 2, 1), false);
-  assert.equal(budgetAllows({ ...pricing, perEventPrices: { ...pricing.perEventPrices, start: 0.1 } }, 2, 1), false);
+  assert.equal(budgetAllows({ ...pricing, perEventPrices: undefined }, 2, 1), false);
+  assert.equal(budgetAllows({ ...pricing, perEventPrices: Object.create(pricing.perEventPrices) }, 2, 1), false);
   for (const fault of [{ aborted: () => true }, { canCharge: () => false }, { runId: null }]) {
     const io = Object.assign(mock(), fault);
     await assert.rejects(runBatch(input(), parseFixture, io));
@@ -282,6 +362,7 @@ test('Store copy contains no off-platform terms. Schemas and event price match t
   assert.ok(copy.includes(POSITION_NOTE));
   const manifest = JSON.parse(read('actor.json'));
   assert.equal(manifest.usesStandbyMode, false);
+  assert.deepEqual(manifest.defaultRunOptions, { timeoutSecs: 300, memoryMbytes: 2048 });
   for (const schema of [manifest.input, manifest.output, manifest.storages.dataset]) JSON.parse(read(schema));
   const { properties } = JSON.parse(read(manifest.input));
   assert.equal(properties.runMode.default, 'synthetic_demo');
@@ -290,4 +371,6 @@ test('Store copy contains no off-platform terms. Schemas and event price match t
   const prices = JSON.parse(read('pay_per_event.json'));
   assert.deepEqual(Object.keys(prices), [EVENT]);
   assert.equal(prices[EVENT].eventPriceUsd, 0.003);
+  assert.equal(prices[EVENT].eventPriceUsd, PRICE);
+  assert.ok(copy.includes('$' + PRICE.toFixed(3)));
 });

@@ -29,13 +29,13 @@ Compares by 1-based page position; inserting a page can shift later page matches
 
 ## Pricing
 
-**$0.003 per distinct PDF with delivered results. No startup fee.** A file with 25 changed pages costs the same as a file with one change. An unchanged file costs $0. Hash-only delivery has the same price. The only Actor event is `pdf-delta-delivered`.
+**$0.003 per distinct PDF with delivered results.** A file with 25 changed pages costs the same as a file with one change. An unchanged file costs $0. Hash-only delivery has the same price. The Actor requests only `pdf-delta-delivered` events. Check Apify for any platform start fee or plan discount.
 
 Demos and previews cost $0. A bad file or baseline rejects the entire batch before delivery. A failed write, insufficient budget or interruption before billing triggers no charge. The Actor verifies the dataset and receipt before requesting payment for the batch. If confirmation is lost, it makes no second charge attempt. Check the run's billing record to resolve the original request.
 
 ## FAQ
 
-**Can I submit a scan, password or URL?** No. Submit PDF bytes with embedded text. There is no OCR or external lookup. Encrypted, unreadable and entirely image-only files are rejected. The Actor does not execute PDF actions or log page text.
+**Can I submit a scan, password or URL?** No. Submit PDF bytes with embedded text. There is no OCR or external lookup. Encrypted, unreadable and entirely image-only files are rejected. Each file has 20 seconds to parse. If one times out, the whole batch stops before delivery. The Actor does not execute PDF actions or log page text.
 
 **Why did a visually different page stay unchanged?** The comparison hashes extracted UTF-8 text after Unicode NFC normalization and conversion of line endings to LF. Styling, images and file metadata can change without changing the text. Text order can differ from the visual layout, especially in multi-column documents.
 

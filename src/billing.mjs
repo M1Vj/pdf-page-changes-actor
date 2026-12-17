@@ -1,13 +1,14 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { InputError, PRICE, prepareBatch, sha256 } from './core.mjs';
+import { InputError, prepareBatch, sha256 } from './core.mjs';
 
 export const EVENT = 'pdf-delta-delivered';
+export const hasRowFee = prices => Number(prices?.['apify-default-dataset-item']) > 0;
 export const deliveryKey = (runId, documentId) => sha256(JSON.stringify([runId, documentId]));
 
 export function budgetAllows(pricing, available, count) {
   const prices = pricing?.perEventPrices;
-  return pricing?.isPayPerEvent === true && prices?.[EVENT] === PRICE &&
-    Object.entries(prices).every(([name, price]) => name === EVENT || price === 0) &&
+  return pricing?.isPayPerEvent === true && Object.hasOwn(prices ?? {}, EVENT) && !hasRowFee(prices) &&
     typeof available === 'number' && available >= count;
 }
 
@@ -24,6 +25,18 @@ async function checkBudget(io, count) {
 
 async function verifyDelivery(io, rows, output) {
   if (!isDeepStrictEqual(await io.read('OUTPUT'), output)) throw new Error('Receipt mismatch');
+  for (let attempt = 1; ; attempt++) {
+    ensureActive(io);
+    try {
+      return await verifyRows(io, rows);
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await delay(io.verifyRetryDelayMs ?? 150);
+    }
+  }
+}
+
+async function verifyRows(io, rows) {
   for (let offset = 0; offset < rows.length;) {
     const { total, items } = await io.readRows(offset, 10);
     if (total !== rows.length || !items.length ||
@@ -41,6 +54,7 @@ export async function runBatch(input, parsePdf, io) {
   const count = billableIds.length;
   ensureActive(io);
   if (count === 0) {
+    if (rows.length && io.hasRowFee?.()) throw new InputError('Automatic dataset fees must be disabled.');
     if (rows.length) await io.push(rows);
     await io.write('OUTPUT', output);
     return { state: 'free', chargedCount: 0 };
